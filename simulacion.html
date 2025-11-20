@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="es" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulación de Intercambiador de Calor</title>
+    
+    <!-- Bootstrap 5 & Chart.js -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+
+<body class="d-flex flex-column min-vh-100">
+
+    <div class="container-xl py-4">
+        <h1 class="text-center mb-5 text-primary fw-bold">Simulación de Sistema de Control de Temperatura</h1>
+        
+        <div class="row g-4">
+            
+            <!-- COLUMNA IZQUIERDA -->
+            <div class="col-lg-7 d-flex flex-column gap-4">
+                
+                <!-- TARJETA: Diagrama del Proceso -->
+                <div class="card custom-card shadow-lg">
+                    <div class="card-header border-secondary bg-transparent text-center">
+                        <h5 class="mb-0 text-info">Diagrama del Proceso</h5>
+                    </div>
+                    <!-- ID Wrapper agregado para el ResizeObserver -->
+                    <div class="card-body position-relative p-0 overflow-hidden" id="diagram-container-wrapper">
+                        <!-- El height se calcula dinámicamente -->
+                        <div id="diagram-container" class="w-100 position-relative" style="background: rgba(255,255,255,0.02);">
+                            
+                            <!-- LÍNEAS HORIZONTALES (TC <-> Válvula <-> TT) -->
+                            <div id="linea-tc-valvula" class="signal-line horizontal"></div>
+                            <div id="linea-tt-tc" class="signal-line horizontal"></div>
+
+                            <!-- CONEXIONES VERTICALES -->
+                            <!-- 1. Válvula -> Tanque (Sólida Gris) -->
+                            <div id="conexion-valvula-tanque" class="physical-connection"></div>
+                            
+                            <!-- 2. TT -> Tubería (Punteada) -->
+                            <div id="conexion-tt-tuberia" class="signal-line vertical"></div>
+
+                            <!-- EFECTO DE VAPOR -->
+                            <div id="steam-effect" class="steam-container d-none">
+                                <div class="steam-particle p1"></div>
+                                <div class="steam-particle p2"></div>
+                                <div class="steam-particle p3"></div>
+                            </div>
+
+                            <!-- COMPONENTES -->
+                            
+                            <!-- Tubería Entrada -->
+                            <div id="input-pipe-group" class="position-absolute d-flex flex-column align-items-center" style="z-index: 2;">
+                                <span class="mb-1 small text-nowrap text-light opacity-75 component-label">Fluido Frío</span>
+                                <div id="input-pipe" class="pipe-base rounded-end-0 rounded-start-pill pipe-flow"></div>
+                            </div>
+
+                            <!-- Tanque Central -->
+                            <div id="interchanger" class="position-absolute bg-secondary bg-opacity-25 rounded-3 shadow-inner d-flex align-items-center justify-content-center p-2 border border-secondary">
+                                <div class="w-100 h-25 bg-secondary rounded-pill opacity-50 d-flex justify-content-between px-2 align-items-center">
+                                   <div class="coil-dot"></div><div class="coil-dot"></div><div class="coil-dot"></div><div class="coil-dot"></div><div class="coil-dot"></div>
+                                </div>
+                            </div>
+
+                            <!-- Tubería Salida -->
+                            <div id="output-pipe-group" class="position-absolute d-flex flex-column align-items-center" style="z-index: 2;">
+                                <span class="mb-1 small text-nowrap text-light opacity-75 component-label">Fluido Caliente</span>
+                                <div id="output-pipe" class="pipe-base rounded-start-0 rounded-end-pill pipe-flow"></div>
+                                <span id="output-temp" class="fw-bold text-warning mt-1 component-label" style="font-size: 0.9rem;">20.0°C</span>
+                            </div>
+
+                            <!-- Válvula -->
+                            <div id="valve-group" class="position-absolute d-flex flex-column align-items-center" style="z-index: 10;">
+                                <span class="mb-1 small text-light opacity-75 component-label">Vapor</span>
+                                <div class="valve-stem"></div>
+                                <div class="valve-body d-flex align-items-center justify-content-center">
+                                    <div id="valve-indicator" class="valve-indicator-dot bg-danger"></div>
+                                </div>
+                                <div class="valve-stem"></div>
+                            </div>
+
+                            <!-- Instrumentación -->
+                            <div id="tt-symbol" class="position-absolute d-flex align-items-center justify-content-center symbol-trans">
+                                <div class="symbol-circle"><span>TT</span></div>
+                            </div>
+                            <div id="tc-symbol" class="position-absolute d-flex align-items-center justify-content-center symbol-trans">
+                                 <div class="symbol-circle"><span>TC</span></div>
+                            </div>
+                            
+                            <!-- Display de Temperatura -->
+                            <div id="temp-display-container" class="position-absolute d-flex align-items-center" style="z-index: 10;">
+                                <span id="output-temp" class="fw-bold text-warning component-label" style="font-size: 1rem;">20.0°C</span>
+                            </div>
+
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Panel de Control -->
+                <div class="card custom-card shadow-lg">
+                    <div class="card-header border-secondary bg-transparent text-center">
+                        <h5 class="mb-0 text-info">Panel de Control</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-secondary">Estado Simulación</label>
+                                <div class="btn-group w-100" role="group">
+                                    <button id="run-btn" class="btn btn-outline-primary active">En Marcha</button>
+                                    <button id="stop-btn" class="btn btn-outline-primary">Detenido</button>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-secondary">Modo de Control</label>
+                                <div class="btn-group w-100" role="group">
+                                    <button id="auto-mode-btn" class="btn btn-outline-info active">Automático</button>
+                                    <button id="manual-mode-btn" class="btn btn-outline-info">Manual</button>
+                                </div>
+                            </div>
+                            <div class="col-12 mt-3">
+                                <label for="set-point" class="form-label small fw-bold text-secondary">Set Point (°C)</label>
+                                <input type="number" id="set-point" value="60" class="form-control bg-dark text-light border-secondary">
+                                <div id="manual-controls" class="mt-3 p-3 border border-secondary rounded bg-dark bg-opacity-50 d-none fade-in">
+                                    <h6 class="text-center small text-muted mb-2">Control Manual de Válvula</h6>
+                                    <div class="d-flex gap-2 justify-content-center">
+                                        <button id="valve-closed-btn" class="btn btn-sm btn-outline-danger flex-fill">Cerrada (0%)</button>
+                                        <button id="valve-semi-btn" class="btn btn-sm btn-outline-warning flex-fill">Media (50%)</button>
+                                        <button id="valve-open-btn" class="btn btn-sm btn-outline-success flex-fill">Abierta (100%)</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Gráfica -->
+            <div class="col-lg-5">
+                <div class="card custom-card shadow-lg h-100">
+                    <div class="card-header border-secondary bg-transparent text-center">
+                        <h5 class="mb-0 text-info">Tendencia Histórica (20s)</h5>
+                    </div>
+                    <div class="card-body d-flex flex-column">
+                        <div class="flex-grow-1" style="min-height: 300px;">
+                            <canvas id="temperatureChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ESTILOS -->
+    <style>
+        :root { --bs-body-bg: #0f172a; --bs-body-color: #e2e8f0; }
+        .custom-card { background-color: #1e293b; border: 1px solid #334155; }
+        
+        .pipe-base { 
+            height: 48px; 
+            background-color: #3b82f6; 
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.3); 
+            width: 100%;
+            flex-shrink: 0; 
+        }
+        .pipe-flow { transition: background-image 0.5s ease; }
+        
+        .signal-line { position: absolute; border-color: #f59e0b; border-style: dashed; z-index: 0; opacity: 0.8; }
+        .signal-line.vertical { border-left-width: 2px; border-top-width: 0; width: 0; }
+        .signal-line.horizontal { border-top-width: 2px; border-left-width: 0; height: 0; }
+
+        .physical-connection { position: absolute; background-color: #6c757d; z-index: 0; width: 4px; }
+        
+        .symbol-circle { width: 100%; height: 100%; border-radius: 50%; border: 2px solid #f59e0b; background-color: #1e293b; display: flex; align-items: center; justify-content: center; z-index: 10; font-weight: bold; box-shadow: 0 2px 5px rgba(0,0,0,0.5); }
+        
+        .valve-stem { width: 4px; height: 12px; background-color: #6c757d; margin: 0 auto; }
+        .valve-body { width: 40px; height: 20px; background-color: #6c757d; position: relative; border-radius: 2px; }
+        .valve-indicator-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #0f172a; transition: background-color 0.5s ease; }
+        
+        .coil-dot { width: 8px; height: 8px; background-color: #9ca3af; border-radius: 50%; }
+        .fade-in { animation: fadeIn 0.3s ease-in; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+        /* Estilos para botones de válvula activos */
+        .valve-btn-active { color: white !important; opacity: 1 !important; }
+        #valve-closed-btn.active { background-color: #dc3545; border-color: #dc3545; }
+        #valve-semi-btn.active { background-color: #ffc107; border-color: #ffc107; color: black !important; }
+        #valve-open-btn.active { background-color: #198754; border-color: #198754; }
+
+        /* --- ESTILOS DE VAPOR --- */
+        .steam-container {
+            position: absolute;
+            width: 60px;
+            height: 60px;
+            z-index: 5;
+            pointer-events: none;
+        }
+        .steam-particle {
+            position: absolute;
+            background: rgba(255, 255, 255, 0.6);
+            border-radius: 50%;
+            filter: blur(4px);
+            animation: steamRise 2s infinite ease-out;
+        }
+        .steam-particle.p1 { width: 20px; height: 20px; left: 10px; bottom: 0; animation-delay: 0s; }
+        .steam-particle.p2 { width: 30px; height: 30px; left: 25px; bottom: -10px; animation-delay: 0.5s; }
+        .steam-particle.p3 { width: 15px; height: 15px; left: 40px; bottom: 0; animation-delay: 1s; }
+
+        @keyframes steamRise {
+            0% { transform: translateY(0) scale(1); opacity: 0.8; }
+            100% { transform: translateY(-40px) scale(2); opacity: 0; }
+        }
+    </style>
+
+    <!-- LÓGICA JS -->
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const container = document.getElementById('diagram-container');
+            const wrapper = document.getElementById('diagram-container-wrapper'); 
+            
+            const els = {
+                tank: document.getElementById('interchanger'),
+                inputGroup: document.getElementById('input-pipe-group'),
+                outputGroup: document.getElementById('output-pipe-group'),
+                valve: document.getElementById('valve-group'),
+                tt: document.getElementById('tt-symbol'),
+                tc: document.getElementById('tc-symbol'),
+                connValvula: document.getElementById('conexion-valvula-tanque'),
+                connTT: document.getElementById('conexion-tt-tuberia'),
+                lineTcValvula: document.getElementById('linea-tc-valvula'),
+                lineTtTc: document.getElementById('linea-tt-tc'),
+                steam: document.getElementById('steam-effect'),
+                tempDisplay: document.getElementById('temp-display-container'), // Referencia nueva
+                pipes: document.querySelectorAll('.pipe-base'),
+                labels: document.querySelectorAll('.component-label'),
+                symbols: document.querySelectorAll('.symbol-circle')
+            };
+
+            function calculateCollisionsAndLayout() {
+                if (!container || !wrapper) return;
+                
+                const W = container.clientWidth;
+                const H = Math.max(300, W * 0.4); 
+                container.style.height = `${H}px`;
+                
+                const scale = W / 800; 
+                const px = v => `${v}px`;
+
+                const edgeGap = 100 * scale; 
+
+                // 1. Tanque 
+                const tankW = W * 0.40; 
+                const tankH = H * 0.40; 
+                const tankX = (W - tankW) / 2; 
+                const tankY = (H - tankH) / 2 + (H * 0.1); 
+
+                els.tank.style.width = px(tankW);
+                els.tank.style.height = px(tankH);
+                els.tank.style.left = px(tankX);
+                els.tank.style.top = px(tankY);
+
+                // 2. Tuberías
+                const pipeH = tankH * 0.4; 
+                const tankCenterY = tankY + (tankH / 2);
+                
+                const inputPipeWidth = tankX - edgeGap + 5; 
+                
+                els.inputGroup.style.width = px(inputPipeWidth); 
+                els.inputGroup.style.left = px(edgeGap); 
+                els.inputGroup.style.top = px(tankCenterY); 
+                els.inputGroup.style.transform = 'translateY(-50%)'; 
+                
+                els.pipes[0].style.height = px(pipeH);
+                
+                const outputX = tankX + tankW - 5; 
+                const outputPipeWidth = (W - outputX) - edgeGap; 
+
+                els.outputGroup.style.width = px(outputPipeWidth);
+                els.outputGroup.style.left = px(outputX);
+                els.outputGroup.style.top = px(tankCenterY);
+                els.outputGroup.style.transform = 'translateY(-50%)';
+                
+                els.pipes[1].style.height = px(pipeH);
+
+                // 3. Instrumentación
+                const valveW = 60 * scale;
+                const valveH = 50 * scale;
+                const valveX = (W / 2) - (valveW / 2);
+                const valveY = tankY - valveH - (30 * scale); 
+
+                els.valve.style.width = px(valveW);
+                els.valve.style.left = px(valveX);
+                els.valve.style.top = px(valveY);
+
+                const symbolSize = 40 * scale;
+                const spacing = 100 * scale; 
+                const tcX = (W / 2) + (spacing * 0.8); 
+                const tcY = valveY + 10; 
+                els.tc.style.width = px(symbolSize);
+                els.tc.style.height = px(symbolSize);
+                els.tc.style.left = px(tcX);
+                els.tc.style.top = px(tcY);
+
+                const ttX = tcX + spacing;
+                const ttY = tcY; 
+                els.tt.style.width = px(symbolSize);
+                els.tt.style.height = px(symbolSize);
+                els.tt.style.left = px(ttX);
+                els.tt.style.top = px(ttY);
+
+                // 4. Conexiones Verticales
+                const line1X = W / 2; 
+                const line1Y_Start = valveY + valveH; 
+                const line1Y_End = tankY;
+                const line1H = line1Y_End - line1Y_Start;
+
+                els.connValvula.style.left = px(line1X - 2); 
+                els.connValvula.style.top = px(line1Y_Start);
+                els.connValvula.style.height = px(line1H);
+                els.connValvula.style.width = px(4); 
+
+                const signalDropHeight = tankCenterY - (ttY + symbolSize);
+                
+                els.connTT.style.left = px(ttX + symbolSize/2); 
+                els.connTT.style.top = px(ttY + symbolSize); 
+                els.connTT.style.height = px(signalDropHeight);
+
+                // 5. Cables Horizontales
+                const signalY = tcY + (symbolSize / 2);
+                const valveCenterX = W / 2;
+                
+                els.lineTcValvula.style.top = px(signalY);
+                els.lineTcValvula.style.left = px(valveCenterX);
+                els.lineTcValvula.style.width = px(tcX - valveCenterX);
+
+                els.lineTtTc.style.top = px(signalY);
+                els.lineTtTc.style.left = px(tcX + symbolSize); 
+                els.lineTtTc.style.width = px(ttX - (tcX + symbolSize)); 
+
+                // 6. VAPOR
+                els.steam.style.left = px(valveX);
+                els.steam.style.top = px(valveY - 40); 
+                els.steam.style.width = px(valveW); 
+
+                // 7. DISPLAY DE TEMPERATURA
+                els.tempDisplay.style.left = px(ttX + symbolSize + 10); 
+                els.tempDisplay.style.top = px(ttY + symbolSize/2);
+                els.tempDisplay.style.transform = 'translateY(-50%)';
+
+                // Textos
+                els.labels.forEach(l => l.style.fontSize = `${0.8 * scale}rem`);
+                els.symbols.forEach(s => s.style.fontSize = `${0.8 * scale}rem`);
+            }
+
+            const ro = new ResizeObserver((entries) => {
+                window.requestAnimationFrame(() => {
+                    if (!Array.isArray(entries) || !entries.length) return;
+                    calculateCollisionsAndLayout();
+                });
+            });
+            ro.observe(wrapper);
+
+            // ... Lógica de simulación ...
+            const outputTempEl = document.getElementById('output-temp');
+            const valveIndicatorEl = document.getElementById('valve-indicator');
+            const temperatureChartCanvas = document.getElementById('temperatureChart');
+            
+            let simulationState = { running: true, mode: 'automatico', setPoint: 60, currentTemp: 20.0, valveOpenness: 0, isBoiling: false };
+            let simulationInterval = null;
+            const CHART_TIME_WINDOW = 20;
+            const chartContext = temperatureChartCanvas.getContext('2d');
+            const temperatureChart = new Chart(chartContext, {
+                type: 'line',
+                data: { labels: [], datasets: [{ label: 'Temperatura (°C)', data: [], borderColor: '#3b82f6', backgroundColor: 'rgba(59, 130, 246, 0.1)', borderWidth: 2, tension: 0.4, fill: true }] },
+                options: { 
+                    responsive: true, maintainAspectRatio: false, 
+                    scales: { 
+                        y: { beginAtZero: true, max: 110, grid: { color: '#334155' }, ticks: { color: '#94a3b8' } }, 
+                        x: { title: { display: true, text: 'Tiempo (s)', color: '#94a3b8' }, grid: { color: '#334155' }, ticks: { color: '#94a3b8' } } 
+                    }, 
+                    plugins: { legend: { display: false } } 
+                }
+            });
+            const updateUI = () => {
+                outputTempEl.textContent = `${simulationState.currentTemp.toFixed(1)}°C`;
+                
+                const tempPercentage = Math.min(simulationState.currentTemp / 100, 1);
+                const color = getTemperatureColor(tempPercentage);
+                document.getElementById('output-pipe').style.backgroundImage = `linear-gradient(to right, ${color}, #ef4444)`;
+                document.getElementById('input-pipe').style.backgroundImage = `linear-gradient(to right, #3b82f6, #60a5fa)`;
+                
+                valveIndicatorEl.classList.remove('bg-danger', 'bg-warning', 'bg-success');
+                if (simulationState.valveOpenness === 0) valveIndicatorEl.classList.add('bg-danger');
+                else if (simulationState.valveOpenness === 0.5) valveIndicatorEl.classList.add('bg-warning');
+                else valveIndicatorEl.classList.add('bg-success');
+                
+                const manualControls = document.getElementById('manual-controls');
+                const setPointInput = document.getElementById('set-point');
+                const btnAuto = document.getElementById('auto-mode-btn');
+                const btnManual = document.getElementById('manual-mode-btn');
+                
+                // --- LÓGICA DE BLOQUEO CUANDO ESTÁ DETENIDO ---
+                const isStopped = !simulationState.running;
+                
+                // 1. Bloquear botones de modo
+                btnAuto.disabled = isStopped;
+                btnManual.disabled = isStopped;
+
+                // 2. Configurar controles según modo y estado detenido
+                if (simulationState.mode === 'manual') { 
+                    manualControls.classList.remove('d-none'); 
+                    // Set point siempre inactivo en manual
+                    setPointInput.disabled = true; 
+                    
+                    btnManual.classList.add('active'); 
+                    btnAuto.classList.remove('active');
+
+                    // Bloquear botones de válvula si está detenido
+                    const vBtns = manualControls.querySelectorAll('button');
+                    vBtns.forEach(b => b.disabled = isStopped);
+                } else { 
+                    manualControls.classList.add('d-none'); 
+                    // Set point activo solo en Auto y NO detenido
+                    setPointInput.disabled = isStopped; 
+                    
+                    btnAuto.classList.add('active'); 
+                    btnManual.classList.remove('active');
+                }
+                
+                const btnRun = document.getElementById('run-btn');
+                const btnStop = document.getElementById('stop-btn');
+                if (simulationState.running) { btnRun.classList.add('active'); btnStop.classList.remove('active'); }
+                else { btnStop.classList.add('active'); btnRun.classList.remove('active'); }
+
+                const btnV0 = document.getElementById('valve-closed-btn');
+                const btnV50 = document.getElementById('valve-semi-btn');
+                const btnV100 = document.getElementById('valve-open-btn');
+                btnV0.classList.remove('active'); btnV50.classList.remove('active'); btnV100.classList.remove('active');
+                if (simulationState.valveOpenness === 0) btnV0.classList.add('active');
+                else if (simulationState.valveOpenness === 0.5) btnV50.classList.add('active');
+                else if (simulationState.valveOpenness === 1) btnV100.classList.add('active');
+
+                if (simulationState.isBoiling) els.steam.classList.remove('d-none');
+                else els.steam.classList.add('d-none');
+            };
+            function getTemperatureColor(percentage) {
+                const r = Math.round(59 + (239 - 59) * percentage);
+                const g = Math.round(130 - (130 - 68) * percentage);
+                const b = Math.round(246 - (246 - 68) * percentage);
+                return `rgb(${r}, ${g}, ${b})`;
+            }
+            
+            const calculateNextTemperature = () => {
+                const ambientTemp = 20.0;
+                const heatInputFactor = 1.5;  
+                const heatLossFactor = 0.008; 
+                let heatInput = simulationState.valveOpenness * heatInputFactor;
+                let heatLoss = (simulationState.currentTemp - ambientTemp) * heatLossFactor;
+                simulationState.currentTemp += heatInput - heatLoss;
+                simulationState.currentTemp = Math.max(0, Math.min(100, simulationState.currentTemp));
+                simulationState.isBoiling = simulationState.currentTemp > 99.0;
+            };
+            const runAutomaticControl = () => {
+                const error = simulationState.setPoint - simulationState.currentTemp, deadband = 1.0;
+                if (error > deadband) simulationState.valveOpenness = error > 10 ? 1 : 0.5;
+                else if (error < -deadband) simulationState.valveOpenness = 0;
+                else simulationState.valveOpenness = 0.5;
+            };
+            const updateChart = () => {
+                const now = new Date(), timeLabel = `${now.getHours()}:${now.getMinutes()}:${now.getSeconds()}`;
+                temperatureChart.data.labels.push(timeLabel);
+                temperatureChart.data.datasets[0].data.push(simulationState.currentTemp);
+                if (temperatureChart.data.labels.length > CHART_TIME_WINDOW) { temperatureChart.data.labels.shift(); temperatureChart.data.datasets[0].data.shift(); }
+                temperatureChart.update('none');
+            };
+            const simulationLoop = () => {
+                if (!simulationState.running) return;
+                if (simulationState.mode === 'automatico') runAutomaticControl();
+                calculateNextTemperature();
+                updateUI();
+                updateChart();
+            };
+            document.getElementById('run-btn').addEventListener('click', () => { simulationState.running = true; if (!simulationInterval) simulationInterval = setInterval(simulationLoop, 1000); updateUI(); });
+            document.getElementById('stop-btn').addEventListener('click', () => { simulationState.running = false; updateUI(); });
+            document.getElementById('auto-mode-btn').addEventListener('click', () => { simulationState.mode = 'automatico'; updateUI(); });
+            document.getElementById('manual-mode-btn').addEventListener('click', () => { simulationState.mode = 'manual'; updateUI(); });
+            document.getElementById('set-point').addEventListener('input', (e) => { const value = parseFloat(e.target.value); if (!isNaN(value)) simulationState.setPoint = Math.max(0, Math.min(100, value)); });
+            document.getElementById('valve-closed-btn').addEventListener('click', () => { if (simulationState.mode === 'manual') simulationState.valveOpenness = 0; updateUI(); });
+            document.getElementById('valve-semi-btn').addEventListener('click', () => { if (simulationState.mode === 'manual') simulationState.valveOpenness = 0.5; updateUI(); });
+            document.getElementById('valve-open-btn').addEventListener('click', () => { if (simulationState.mode === 'manual') simulationState.valveOpenness = 1; updateUI(); });
+
+            calculateCollisionsAndLayout(); 
+            updateUI();
+            simulationInterval = setInterval(simulationLoop, 1000);
+        });
+    </script>
+</body>
+</html>
